@@ -154,6 +154,9 @@ function demo(i){
   return {thumb:u, view:u, full:u, name:`photo-${i+1}.svg`, ratio:w/h};
 }
 function download(it){
+  if(window.goatcounter && window.goatcounter.count){
+    window.goatcounter.count({ path:"download/" + it.name, title:"Download: " + it.name, event:true });
+  }
   if(it.video){ window.open(it.full, "_blank", "noopener"); return; }
   if(it.id){
     const f = document.createElement("iframe"); f.hidden = true; f.src = it.full;
@@ -283,5 +286,7 @@ $("lb").addEventListener("touchend", e => { const d = e.changedTouches[0].client
 })();
 </script>
   <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "bc4d2872958546b2accee125f96bca79"}'></script><!-- End Cloudflare Web Analytics -->
+  <!-- GoatCounter -->
+  <script data-goatcounter="https://whyagency.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>
