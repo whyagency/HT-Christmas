@@ -53,7 +53,9 @@ footer b{display:block;font-family:'Great Vibes',cursive;font-weight:400;font-si
 footer a{color:var(--sky)}
 .lb{position:fixed;inset:0;z-index:50;background:rgba(6,18,36,.96);display:none;flex-direction:column;align-items:center;justify-content:center;padding:1rem}
 .lb.open{display:flex}
-.lb img{max-width:100%;max-height:calc(100svh - 150px);object-fit:contain}
+.lb img{width:100%;height:calc(100svh - 170px);object-fit:contain}
+#hd{color:#c4d0e0;font-size:.75rem;margin-top:.4rem}
+.ph img{opacity:0;transition:opacity .4s}.ph img.ok{opacity:1}
 .lb .btn{margin-top:1rem}
 .lb iframe{width:min(100%,1100px);aspect-ratio:16/9;max-height:calc(100svh - 150px);border:0}
 .lb [hidden]{display:none}
@@ -95,6 +97,7 @@ footer a{color:var(--sky)}
   <button class="x" id="x" aria-label="Close">×</button>
   <button class="nav p" id="p" aria-label="Previous">‹</button>
   <img id="big" alt="">
+  <p id="hd" hidden></p>
   <iframe id="vid" title="Video" allow="autoplay; fullscreen" allowfullscreen hidden></iframe>
   <button class="nav n" id="n" aria-label="Next">›</button>
   <button class="btn" id="lbdl">Download</button>
@@ -116,7 +119,8 @@ const CATEGORIES = [
   { name:"Mr. Hesham's Office", note:"Moments from the office", folder:"https://drive.google.com/drive/folders/1E4K1urM2_AqRXOI_54CtRKJTBshPS-Xx" }
 ];
 const THUMB = 500;   /* grid thumbnail width in pixels: smaller = faster */
-const VIEW  = 1800;  /* full-screen view width in pixels */
+const VIEW  = 2400;  /* full-screen view width in pixels */
+const PARALLEL = 6;  /* thumbnails preloaded at the same time */
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if(cls) e.className = cls; if(text) e.textContent = text; return e; };
@@ -167,9 +171,16 @@ function show(i){
   const it = list[cur], big = $("big"), vid = $("vid");
   vid.hidden = !it.video; big.hidden = !!it.video;
   vid.src = it.video ? `https://drive.google.com/file/d/${it.id}/preview` : "about:blank";
+  $("hd").hidden = true;
   if(!it.video){
-    big.src = it.thumb;                       /* instant, then sharpen */
-    const hi = new Image(); hi.onload = () => { if(list[cur] === it) big.src = it.view; }; hi.src = it.view;
+    big.src = it.thumb;                       /* instant, then swap to high resolution */
+    $("hd").hidden = false;
+    loadImage(it.view, it.id, VIEW).then(
+      url => { if(list[cur] === it){ big.src = url; $("hd").hidden = true; } },
+      () => { if(list[cur] === it) $("hd").textContent = "High resolution unavailable"; });
+    $("hd").textContent = "Loading high resolution…";
+    [1,-1].forEach(k => { const next = list[(cur + k + list.length) % list.length];   /* get neighbours ready */
+      if(!next.video) loadImage(next.view, next.id, VIEW).catch(()=>{}); });
   }
   $("lb").classList.add("open"); document.body.style.overflow = "hidden";
 }
@@ -187,13 +198,27 @@ function chip(text, target){
   b.onclick = () => filter(target); $("nav").appendChild(b);
 }
 
+/* preload every thumbnail in the background, without waiting for the visitor to scroll */
+const queue = []; let busy = 0;
+function pump(){
+  while(busy < PARALLEL && queue.length){
+    const [img, it] = queue.shift(); busy++;
+    const done = () => { busy--; pump(); };
+    loadImage(it.thumb, it.id, THUMB).then(url => { img.src = url; done(); }, done);
+  }
+}
+/* loads an image, trying Google's second image address if the first one fails */
+function loadImage(url, id, width){
+  const get = u => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(u); i.onerror = no; i.src = u; });
+  return get(url).catch(e => id ? get(`https://lh3.googleusercontent.com/d/${id}=w${width}`) : Promise.reject(e));
+}
+
 function card(it, items, i, title){
   const c = el("article","card"), a = el("div","ph" + (it.video ? " video" : "")), img = el("img");
   c.style.setProperty("--r", it.ratio);
-  a.tabIndex = 0; a.setAttribute("role","button"); a.setAttribute("aria-label",`Preview ${title} ${i+1}`); img.loading = "lazy"; img.decoding = "async"; img.alt = `${title} ${i+1}`;
+  a.tabIndex = 0; a.setAttribute("role","button"); a.setAttribute("aria-label",`Preview ${title} ${i+1}`); img.decoding = "async"; img.alt = `${title} ${i+1}`;
   img.onload = () => { img.classList.add("ok"); c.style.setProperty("--r", img.naturalWidth / img.naturalHeight); };
-  img.onerror = () => { if(it.id && !img.dataset.retry){ img.dataset.retry = 1; setTimeout(() => img.src = `https://lh3.googleusercontent.com/d/${it.id}=w${THUMB}`, 1500); } };
-  img.src = it.thumb;
+  queue.push([img, it]);
   a.onclick = () => { list = items; show(i); };
   a.onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); a.click(); } };
   const d = el("button","dl", it.video ? "Download video" : "Download");
@@ -215,6 +240,7 @@ CATEGORIES.forEach(async (cat, n) => {
   if(!items.length){ status.textContent = "Photos coming soon."; return; }
   status.remove();
   items.forEach((it,i) => g.appendChild(card(it, items, i, cat.name)));
+  pump();
   const all = el("div","all"), label = "Download all " + cat.name, b = el("button","btn",label);
   b.onclick = async () => {
     const photos = items.filter(x => !x.video); b.disabled = true;
